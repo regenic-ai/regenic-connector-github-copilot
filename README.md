@@ -143,3 +143,9 @@ Tests use a fake SDK client and generated event fixtures; they do not authentica
 ## Connection status
 
 On compatible hosts, opening an enabled connection can invoke `observeConnection`. It starts a short-lived SDK client for the active installation, reads sign-in and available quota snapshots, then stops the client. No prompt is sent. Sign-in alone does not grant model access or enroll the connection in a scheduling pool.
+
+## Included inference preview
+
+On hosts with inference preview, explicitly select a pinned Copilot executor and enter a model ID. The connector checks SDK login, exact model ID and enabled policy. It estimates whole included requests using remaining premium interactions and the SDK model multiplier. Percentage alone cannot establish a count. Missing model policy remains unverified. The preview never starts a task or authorizes overage.
+
+在支持额度调度预览的宿主中选择已绑定的 Copilot 执行器并输入模型 ID。连接器核验 SDK 登录身份、精确模型 ID 和启用策略，根据高级请求余量和模型倍率估算可用次数。百分比不能换算成请求数，策略缺失时不确认权限。预览不会启动任务或允许超额付费。

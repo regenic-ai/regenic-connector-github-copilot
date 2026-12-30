@@ -1,5 +1,5 @@
 import { accountBinding, accountName, nativeSession, runThread, sessionTarget } from "./identity";
-import { observeCopilotAccount } from "./account-observation";
+import { observeCopilotAccount, copilotInferenceCapacity } from "./account-observation";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -42,10 +42,14 @@ const taskTools = [
 ].join(", ");
 
 export const githubCopilotSessionDriver: ChannelDriver & {
+  inferenceBilling: "included";
+  inferenceCapacity: typeof copilotInferenceCapacity;
   observeConnection: typeof observeCopilotAccount;
   accountBinding: typeof accountBinding;
 } = {
   accountBinding,
+  inferenceBilling: "included",
+  inferenceCapacity: copilotInferenceCapacity,
   observeConnection: observeCopilotAccount,
   connector_type: CONNECTOR_TYPE,
   connector_protocol: CONNECTOR_PROTOCOL,

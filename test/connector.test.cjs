@@ -899,3 +899,46 @@ test("foreign or unverifiable SDK identities cannot spend quota or expose a snap
   assert.equal(server.sessions.size, 0);
   assert.equal(quotaCalls, 0);
 });
+
+test("inference previews check login and model policy and estimate only included requests", async t => {
+  const { installation, clients, server } = await createFixture(t, { config: { account: "github.com/alice" } });
+  await driver.startInstallation(installation);
+  let login = "alice";
+  let probes = 0;
+  const premium = { entitlementRequests: 10, usedRequests: 4, isUnlimitedEntitlement: false };
+  const info = { id: "model", policy: { state: "enabled" }, billing: { multiplier: 2 } };
+  FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true, login, host: "github.com" });
+  FakeClient.prototype.listModels = async () => [info];
+  FakeClient.prototype.rpc = { account: { getQuota: async () => {
+    probes++;
+    return { quotaSnapshots: { premium_interactions: premium } };
+  } } };
+  t.after(() => {
+    delete FakeClient.prototype.getAuthStatus;
+    delete FakeClient.prototype.listModels;
+    delete FakeClient.prototype.rpc;
+  });
+  const read = () => driver.inferenceCapacity(installation, "model");
+  assert.equal(driver.inferenceBilling, "included");
+  assert.equal((await driver.inferenceCapacity(installation, "missing")).access, "denied");
+  info.policy.state = "disabled";
+  assert.equal((await read()).access, "denied");
+  info.policy.state = "unconfigured";
+  assert.equal((await read()).access, "unknown");
+  info.policy.state = "enabled";
+  login = "other";
+  assert.equal((await read()).access, "denied");
+  assert.equal(probes, 0);
+  login = "alice";
+  assert.deepEqual(await read(), { access: "allowed", requests: 3 });
+  assert.equal((await driver.observeConnection(installation)).quotas[0].remaining, 6);
+  premium.usedRequests = 11;
+  premium.overageAllowedWithExhaustedQuota = true;
+  assert.equal((await read()).requests, 0);
+  premium.usedRequests = undefined;
+  assert.equal((await read()).requests, null);
+  premium.isUnlimitedEntitlement = true;
+  assert.equal((await read()).requests, "unlimited");
+  assert.ok(clients.every(client => client.stopped === 1));
+  assert.equal(server.sessions.size, 0);
+});
