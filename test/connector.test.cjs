@@ -809,3 +809,28 @@ function persistedFixtureEvents() {
 function recordBody(record) {
   return record.content?.find((part) => part.role === "body")?.text;
 }
+
+test("account observation reports SDK quota without exposing identity and closes the client", async (t) => {
+  const fixture = await createFixture(t);
+  await driver.startInstallation(fixture.installation);
+  FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true, login: "private-login" });
+  Object.defineProperty(FakeClient.prototype, 'rpc', { configurable: true, get() { return { account: { getQuota: async () => ({ quotaSnapshots: {
+    premium_interactions: { isUnlimitedEntitlement: false, remainingPercentage: 42, resetDate: '2027-01-01T00:00:00Z' },
+  } }) } }; } });
+  t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
+  const result = await driver.observeAccountQuota(fixture.installation);
+  assert.deepEqual(result, { authorization: 'authenticated', quotas: [{ kind: 'premium_interactions', unlimited: false, remaining_percent: 42, reset_at: '2027-01-01T00:00:00Z' }] });
+  assert.equal(fixture.clients.at(-1).stopped, 1);
+  assert.equal(JSON.stringify(result).includes('private-login'), false);
+  assert.equal((await driver.observeAccountQuota({ ...fixture.installation, org_id: 'other' })).authorization, 'unknown');
+});
+
+test("account observation preserves sign-in when quota retrieval fails and closes the client", async (t) => {
+  const fixture = await createFixture(t);
+  await driver.startInstallation(fixture.installation);
+  FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true });
+  Object.defineProperty(FakeClient.prototype, 'rpc', { configurable: true, get() { return { account: { getQuota: async () => { throw new Error('unavailable'); } } }; } });
+  t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
+  assert.deepEqual(await driver.observeAccountQuota(fixture.installation), { authorization: 'authenticated', quotas: [] });
+  assert.equal(fixture.clients.at(-1).stopped, 1);
+});

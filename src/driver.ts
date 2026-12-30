@@ -1,3 +1,4 @@
+import { observeCopilotAccount } from "./account-observation";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -39,7 +40,8 @@ const taskTools = [
   "builtin:skill",
 ].join(", ");
 
-export const githubCopilotSessionDriver: ChannelDriver = {
+export const githubCopilotSessionDriver: ChannelDriver & { observeAccountQuota: typeof observeCopilotAccount } = {
+  observeAccountQuota: observeCopilotAccount,
   connector_type: CONNECTOR_TYPE,
   connector_protocol: CONNECTOR_PROTOCOL,
   source: SOURCE,
