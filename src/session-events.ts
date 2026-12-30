@@ -5,6 +5,7 @@ import {
   type IngestRecord,
 } from "@regenic/connector-contract";
 import type { SessionEvent } from "@github/copilot-sdk";
+import { actorId } from "./identity";
 import { SOURCE } from "./constants";
 
 export interface EventPage {
@@ -513,7 +514,7 @@ function eventRecord(
       direction: "outbound",
       external_id: `${input.sessionId}:${event.id}`,
       occurred_at: event.timestamp,
-      actor_id: "github-copilot-cli:tool",
+      actor_id: actorId(input.sessionId, "tool"),
       actor_label: "Copilot tool",
       scope_id: input.sessionId,
       scope_name: "GitHub Copilot task",
@@ -567,7 +568,7 @@ function messageRecord(
     direction: user ? "inbound" : "outbound",
     external_id: `${input.sessionId}:${event.id}`,
     occurred_at: event.timestamp,
-    actor_id: user ? "github-copilot-cli:user" : "github-copilot-cli:assistant",
+    actor_id: actorId(input.sessionId, user ? "user" : "assistant"),
     actor_label: user ? "User" : "GitHub Copilot",
     scope_id: input.sessionId,
     scope_name: "GitHub Copilot task",

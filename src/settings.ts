@@ -1,9 +1,11 @@
+import { accountName } from "./identity";
 import { homedir } from "node:os";
 import path from "node:path";
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import type { JsonValue } from "@regenic/connector-contract";
 
 export interface CopilotSettings {
+  account: string;
   copilot_home: string;
   state_dir: string;
   working_directory: string;
@@ -48,6 +50,7 @@ export function readCopilotSettings(
   const permissionTimeoutMs = parsePermissionTimeout(permissionTimeout);
   const executionEnabled = configEnabled(config.execution_enabled);
   return {
+    account: accountName(config.account),
     copilot_home: configText(config, "copilot_home"),
     state_dir: configText(config, "state_dir"),
     working_directory: configText(config, "working_directory"),

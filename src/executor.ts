@@ -1,3 +1,4 @@
+import { matchesAccount, runThread } from "./identity";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ExecutorContext,
@@ -37,6 +38,7 @@ import {
 } from "./sdk";
 import { summarizeRunEvents } from "./session-events";
 import {
+  confirmed,
   type OwnedSession,
   type SessionStatus,
   type StoredPendingPermission,
@@ -75,6 +77,23 @@ interface LiveSession extends ActivationResource {
   abortRequested: boolean;
   error?: Error;
   closePromise?: Promise<void>;
+}
+
+function sessionKey(entry: OwnedSession): string {
+  return JSON.stringify([entry.orgId, entry.installationId, entry.sessionId]);
+}
+
+async function verifyAccount(
+  activation: CopilotActivation,
+  client: CopilotClientInstance,
+  timeout = operationTimeoutMs,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (!activation.settings.account) return;
+  const auth = await bounded(client.getAuthStatus(), timeout, signal).catch(() => undefined);
+  if (!auth || !matchesAccount(activation.settings.account, auth)) {
+    throw new Error("The bound Copilot account could not be verified.");
+  }
 }
 
 const liveSessions = new Map<string, LiveSession>();
@@ -135,6 +154,7 @@ export const githubCopilotTaskExecutor: TaskExecutor = {
     }
     const sessionId = randomUUID();
     const entry: OwnedSession = {
+      binding: activation.store.binding,
       sessionId,
       installationId: activation.installationId,
       orgId: activation.orgId,
@@ -171,6 +191,7 @@ export const githubCopilotTaskExecutor: TaskExecutor = {
           if (current.status !== "created") {
             throw new Error("The Copilot run is not ready to send its prompt.");
           }
+          await verifyAccount(activation, activeLive.client, remainingMs(deadline));
           await activation.store.setStatus(sessionId, "sending");
           current.status = "sending";
           return {
@@ -238,6 +259,7 @@ export const githubCopilotTaskExecutor: TaskExecutor = {
     );
     if (input.answer) {
       const live = await ensureLiveSession(activation, entry);
+      await verifyAccount(activation, live.client);
       await live.broker.answer(input.answer);
     }
     return handleForEntry(entry, await eventsForExisting(activation, entry));
@@ -260,7 +282,7 @@ export const githubCopilotTaskExecutor: TaskExecutor = {
       if (!current || isTerminal(current.status)) {
         return;
       }
-      let live = liveSessions.get(entry.sessionId);
+      let live = liveSessions.get(sessionKey(entry));
       if (!live && current.status !== "uncertain" && current.status !== "creating") {
         live = await ensureLiveSession(activation, current);
       }
@@ -287,7 +309,7 @@ export async function readSessionEvents(
   signal?: AbortSignal,
 ): Promise<SessionEvent[]> {
   assertOwnedEntry(entry, activation);
-  const live = liveSessions.get(entry.sessionId);
+  const live = liveSessions.get(sessionKey(entry));
   if (!live && !isTerminal(entry.status) && entry.pendingPermissions.length > 0) {
     await ensureLiveSession(activation, entry, signal);
     return readSessionEvents(activation, entry, signal);
@@ -299,6 +321,7 @@ export async function readSessionEvents(
     if (live.error) {
       throw safeRuntimeError();
     }
+    await verifyAccount(activation, live.client, operationTimeoutMs, signal);
     const events = await bounded(
       requireSession(live).getEvents(),
       operationTimeoutMs,
@@ -321,11 +344,7 @@ async function eventsForExisting(
   activation: CopilotActivation,
   entry: OwnedSession,
 ): Promise<SessionEvent[]> {
-  if (
-    entry.status === "creating" ||
-    entry.status === "uncertain" ||
-    entry.status === "cancelled"
-  ) {
+  if (!confirmed(entry) || entry.status === "cancelled") {
     return [];
   }
   return readSessionEvents(activation, entry);
@@ -392,8 +411,8 @@ async function createLiveSession(
           errors.push(error);
         } finally {
           unregister();
-          if (liveSessions.get(entry.sessionId) === live) {
-            liveSessions.delete(entry.sessionId);
+          if (liveSessions.get(sessionKey(entry)) === live) {
+            liveSessions.delete(sessionKey(entry));
           }
         }
         if (errors.length > 0) {
@@ -417,8 +436,14 @@ async function createLiveSession(
 
   try {
     unregister = registerActivationResource(activation, live);
-    liveSessions.set(entry.sessionId, live);
+    liveSessions.set(sessionKey(entry), live);
     await bounded(client.start(), remainingMs(deadline), signal);
+    try {
+      await verifyAccount(activation, client, remainingMs(deadline), signal);
+    } catch (error) {
+      if (!resume) await activation.store.setStatus(entry.sessionId, "failed");
+      throw error;
+    }
     const currentEntry = await activation.store.get(entry.sessionId);
     if (
       !isCurrentActivation(activation) ||
@@ -541,6 +566,7 @@ async function getReadSession(
   if (pool.closed || !isCurrentActivation(activation)) {
     throw new Error("The GitHub Copilot installation is stopping.");
   }
+  await verifyAccount(activation, pool.client, operationTimeoutMs, signal);
   const existing = pool.sessions.get(entry.sessionId);
   if (existing) {
     return existing;
@@ -585,7 +611,7 @@ async function ensureLiveSession(
   entry: OwnedSession,
   signal?: AbortSignal,
 ): Promise<LiveSession> {
-  const existing = liveSessions.get(entry.sessionId);
+  const existing = liveSessions.get(sessionKey(entry));
   if (existing) {
     if (
       existing.activation.activationId !== activation.activationId ||
@@ -680,7 +706,7 @@ async function requireRunEntry(
     throw new Error("The work run is not owned by this organization and recipe.");
   }
   const entry = await activation.store.getByRunId(run.id);
-  if (!entry || entry.sessionId !== run.external_run_id || entry.sessionId !== run.agent_thread_id) {
+  if (!entry || entry.sessionId !== run.external_run_id || runThread(entry) !== run.agent_thread_id) {
     throw new Error("The work run is not registered to this pinned Copilot installation.");
   }
   assertRunOwnership(entry, activation, recipe, workItemId);
@@ -694,6 +720,7 @@ function assertRunOwnership(
   workItemId: string,
 ): void {
   if (
+    entry.binding !== activation.store.binding ||
     entry.installationId !== activation.installationId ||
     entry.orgId !== activation.orgId ||
     entry.recipeId !== recipe.id ||
@@ -710,6 +737,7 @@ function assertOwnedEntry(
   activation: CopilotActivation,
 ): void {
   if (
+    entry.binding !== activation.store.binding ||
     entry.installationId !== activation.installationId ||
     entry.orgId !== activation.orgId ||
     entry.copilotHome !== activation.paths.copilotHome ||
@@ -725,7 +753,7 @@ function handleForEntry(
   overrideSummary?: string,
 ): ExecutorRunHandle {
   const summary = events.length > 0 ? summarizeRunEvents(events) : undefined;
-  const pending = liveSessions.get(entry.sessionId)?.broker.prompts() ?? [];
+  const pending = liveSessions.get(sessionKey(entry))?.broker.prompts() ?? [];
   const state = stateForEntry(entry, summary, pending.length > 0);
   const resultSummary =
     overrideSummary ??
@@ -743,7 +771,7 @@ function handleForEntry(
     : undefined;
   return {
     external_run_id: entry.sessionId,
-    agent_thread_id: entry.sessionId,
+    agent_thread_id: runThread(entry),
     status: state,
     ...(result ? { result } : {}),
     ...(pending.length ? { prompts: pending } : {}),

@@ -15,6 +15,7 @@ export type SessionStatus =
   | "cancelled";
 
 export interface OwnedSession {
+  binding?: string;
   sessionId: string;
   installationId: string;
   orgId: string;
@@ -49,6 +50,12 @@ const manifestName = "github-copilot-sessions-v1.json";
 const maximumManifestBytes = 2 * 1024 * 1024;
 const writeQueues = new Map<string, Promise<void>>();
 
+export function confirmed(entry: OwnedSession): boolean {
+  return entry.status !== "creating" &&
+    entry.status !== "uncertain" &&
+    !(entry.status === "failed" && !entry.messageId);
+}
+
 export class CopilotSessionStore {
   private readonly manifestPath: string;
 
@@ -56,30 +63,27 @@ export class CopilotSessionStore {
     readonly paths: CopilotPaths,
     readonly installationId: string,
     readonly orgId: string,
+    readonly binding?: string,
   ) {
     this.manifestPath = path.join(paths.stateDir, manifestName);
   }
 
   async listConfirmed(): Promise<OwnedSession[]> {
-    return (await this.listAll())
-      .filter(
-        (entry) =>
-          entry.status !== "creating" &&
-          entry.status !== "uncertain",
-      )
-      .sort((left, right) => left.sessionId.localeCompare(right.sessionId));
+    return (await this.listAll()).filter(confirmed);
+  }
+
+  private owns(entry: Pick<OwnedSession, "binding" | "copilotHome" | "workingDirectory" | "installationId" | "orgId">): boolean {
+    return entry.binding === this.binding &&
+      entry.copilotHome === this.paths.copilotHome &&
+      entry.workingDirectory === this.paths.workingDirectory &&
+      entry.installationId === this.installationId &&
+      entry.orgId === this.orgId;
   }
 
   async listAll(): Promise<OwnedSession[]> {
     const manifest = await this.read();
     return manifest.entries
-      .filter(
-        (entry) =>
-          entry.copilotHome === this.paths.copilotHome &&
-          entry.workingDirectory === this.paths.workingDirectory &&
-          entry.installationId === this.installationId &&
-          entry.orgId === this.orgId,
-      )
+      .filter(entry => this.owns(entry))
       .sort((left, right) => left.sessionId.localeCompare(right.sessionId));
   }
 
@@ -88,10 +92,7 @@ export class CopilotSessionStore {
     return manifest.entries.find(
       (entry) =>
         entry.sessionId === sessionId &&
-        entry.copilotHome === this.paths.copilotHome &&
-        entry.workingDirectory === this.paths.workingDirectory &&
-        entry.installationId === this.installationId &&
-        entry.orgId === this.orgId,
+        this.owns(entry),
     );
   }
 
@@ -100,10 +101,7 @@ export class CopilotSessionStore {
     return manifest.entries.find(
       (entry) =>
         entry.runId === runId &&
-        entry.copilotHome === this.paths.copilotHome &&
-        entry.workingDirectory === this.paths.workingDirectory &&
-        entry.installationId === this.installationId &&
-        entry.orgId === this.orgId,
+        this.owns(entry),
     );
   }
 
@@ -160,12 +158,7 @@ export class CopilotSessionStore {
   }
 
   async begin(entry: Omit<OwnedSession, "status" | "createdAt">): Promise<void> {
-    if (
-      entry.installationId !== this.installationId ||
-      entry.orgId !== this.orgId ||
-      entry.copilotHome !== this.paths.copilotHome ||
-      entry.workingDirectory !== this.paths.workingDirectory
-    ) {
+    if (!this.owns(entry)) {
       throw new Error("The Copilot session record does not match this installation.");
     }
     await this.update((manifest) => {
@@ -242,10 +235,7 @@ export class CopilotSessionStore {
     const entry = manifest.entries.find(
       (candidate) =>
         candidate.sessionId === sessionId &&
-        candidate.copilotHome === this.paths.copilotHome &&
-        candidate.workingDirectory === this.paths.workingDirectory &&
-        candidate.installationId === this.installationId &&
-        candidate.orgId === this.orgId,
+        this.owns(candidate),
     );
     if (!entry) {
       throw new Error("The Copilot session is not registered to this connector.");
@@ -312,6 +302,7 @@ function validateManifest(value: unknown): SessionManifest {
   const entries = value.entries.map((entry): OwnedSession => {
     if (
       !isRecord(entry) ||
+      (entry.binding !== undefined && (typeof entry.binding !== "string" || !/^[a-f0-9]{64}$/.test(entry.binding))) ||
       typeof entry.sessionId !== "string" ||
       !entry.sessionId ||
       typeof entry.installationId !== "string" ||
@@ -343,6 +334,7 @@ function validateManifest(value: unknown): SessionManifest {
       throw new Error("Invalid manifest record.");
     }
     return {
+      ...(entry.binding ? { binding: entry.binding } : {}),
       sessionId: entry.sessionId,
       installationId: entry.installationId,
       orgId: entry.orgId,
