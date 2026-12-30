@@ -1,3 +1,4 @@
+import { matchesAccount } from "./identity";
 import { getActiveActivation } from "./activation";
 import { createCopilotClient } from "./sdk";
 import type { ConnectorInstallation } from "@regenic/connector-contract";
@@ -13,6 +14,9 @@ export async function observeCopilotAccount(installation: ConnectorInstallation)
     await client.start();
     const auth = await client.getAuthStatus();
     if (!auth.isAuthenticated) return { authorization: "unauthenticated" as const, quotas: [] };
+    if (!matchesAccount(activation.settings.account, auth)) {
+      return { authorization: "unknown" as const, quotas: [] };
+    }
     try {
       const result = await client.rpc.account.getQuota({});
       const quotas = Object.entries(result.quotaSnapshots).flatMap(([kind, snapshot]) => {

@@ -330,8 +330,11 @@ test("starts once, synchronizes persisted events, and keeps work records free of
   assert.ok(fixture.clients.every((client) => client.stopped === 1));
 });
 
-test("stores a one-shot approval without arguments and denies replay", async (t) => {
-  const fixture = await createFixture(t);
+test("a one-shot approval survives account mismatch without leaking arguments or allowing replay", async (t) => {
+  const fixture = await createFixture(t, { config: { account: "github.com/alice" } });
+  let login = "alice";
+  FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true, login, host: "github.com" });
+  t.after(() => { delete FakeClient.prototype.getAuthStatus; });
   await driver.startInstallation(fixture.installation);
   const context = executorContext(fixture.installation.id);
   const runId = "permission-run";
@@ -370,6 +373,10 @@ test("stores a one-shot approval without arguments and denies replay", async (t)
     prompt_id: prompt.prompt_id,
     answers: [{ id: "decision", selected: ["Allow once"] }],
   };
+  login = "bob";
+  await assert.rejects(executor.resume({ run, work_item: workItem, recipe, answer }, context), /verified/);
+  assert.equal(session.responses.length, 0);
+  login = "alice";
   await executor.resume({ run, work_item: workItem, recipe, answer }, context);
   assert.deepEqual(session.responses.at(-1), {
     requestId: "permission-1",
@@ -833,4 +840,62 @@ test("account observation preserves sign-in when quota retrieval fails and close
   t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
   assert.deepEqual(await driver.observeConnection(fixture.installation), { authorization: 'authenticated', quotas: [] });
   assert.equal(fixture.clients.at(-1).stopped, 1);
+});
+
+test("bound tasks keep native SDK IDs and recover only the original account's streams", async (t) => {
+  const { installation, server } = await createFixture(t, { config: { account: "GitHub.com/Alice" } });
+  let login = "alice";
+  FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true, login, host: "https://github.com/" });
+  t.after(() => { delete FakeClient.prototype.getAuthStatus; });
+  const context = executorContext(installation.id);
+  const host = { now: () => now };
+  await driver.startInstallation(installation);
+  const handle = await executor.start(startInput("bound"), context);
+  const session = server.sessions.get(handle.external_run_id);
+  assert.deepEqual(session.sent, ["Synthetic task prompt."]);
+  session.events = persistedFixtureEvents();
+  const [stream] = await driver.resolveStreams(installation, host, {}, {});
+  const thread = { source: SOURCE, target: stream.thread_id.slice(SOURCE.length + 1) };
+  assert.equal(handle.agent_thread_id, SOURCE + ":" + thread.target);
+  assert.equal(driver.ownsThread(installation, thread), true);
+  assert.equal(driver.matchesThread({ ...installation, id: "other" }, thread), false);
+  assert.equal(driver.matchesThread({ ...installation, config: {} }, thread), false);
+  assert.equal(driver.matchesThread(installation, { ...thread, target: session.sessionId }), false);
+  const page = await stream.connector.poll(null);
+  assert.equal(page.batch.records[0].thread.id, handle.agent_thread_id);
+  assert.ok(page.batch.records.every(record => record.actor.id.startsWith("~profile~synthetic-installation~")));
+  login = "bob";
+  await assert.rejects(stream.connector.poll(null));
+  await driver.stopInstallation(installation, {}, { signal: new AbortController().signal });
+  const other = { ...installation, config: { ...installation.config, account: "github.com/bob" } };
+  await driver.startInstallation(other);
+  assert.deepEqual(await driver.resolveStreams(other, host, {}, {}), []);
+  await assert.rejects(executor.status(workRun(handle, "bound"), context), /not registered/);
+  await driver.stopInstallation(other, {}, { signal: new AbortController().signal });
+  login = "alice";
+  await driver.startInstallation(installation);
+  const resumed = await driver.resolveThreadStream(installation, thread, host);
+  assert.equal((await resumed.connector.poll(null)).batch.records[0].thread.id, handle.agent_thread_id);
+  login = "bob";
+  await assert.rejects(resumed.connector.poll(null));
+});
+
+test("foreign or unverifiable SDK identities cannot spend quota or expose a snapshot", async (t) => {
+  const { installation, server } = await createFixture(t, { config: { account: "github.com/alice" } });
+  let quotaCalls = 0;
+  FakeClient.prototype.rpc = { account: { getQuota: async () => { quotaCalls++; } } };
+  t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
+  await driver.startInstallation(installation);
+  for (const [index, auth] of [
+    { login: "alice", host: "other.example" },
+    { login: "alice" },
+    { login: "bob", host: "github.com" },
+  ].entries()) {
+    FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true, ...auth });
+    const handle = await executor.start(startInput("denied-" + index), executorContext(installation.id));
+    assert.equal(handle.status, "failed");
+    assert.deepEqual(await driver.observeConnection(installation), { authorization: "unknown", quotas: [] });
+  }
+  assert.equal(server.sessions.size, 0);
+  assert.equal(quotaCalls, 0);
 });

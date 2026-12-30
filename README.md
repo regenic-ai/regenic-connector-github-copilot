@@ -29,14 +29,18 @@ Set `REGENIC_CHANNEL_PLUGIN` to the absolute path of this built repository when 
 
 ## Configure an installation
 
-The install form asks for two things:
+Use a separate installation and signed-in Copilot home for each account.
 
 | Field | Requirement |
 | --- | --- |
+| `account` | Optional expected host and login, for example `github.com/alice`. Blank keeps shared login and legacy session IDs. |
+| `copilot_home` | Optional absolute directory for this SDK login. |
 | `working_directory` | Absolute path to an existing workspace. |
 | `task_execution` | `off` (default) or `on`. `on` runs tasks in that folder, synchronizes the sessions this connector creates, and uses a fixed built-in tool allowlist. |
 
 When those paths are omitted, `copilot_home` defaults to `~/.copilot` and `state_dir` defaults to `~/.regenic/copilot-state`. The state directory is created with owner-only permissions and must not overlap the Copilot home or workspace. Older configs that set `execution_enabled`, `sync_enabled`, and `available_tools` directly are still accepted. `permission_timeout_ms` defaults to five minutes; the accepted range is 1,000–900,000 milliseconds. Empty tool lists, wildcards, MCP, custom, and plugin tools are rejected.
+
+A bound installation checks the SDK host and login before creating or resuming a session, sending a prompt, answering an approval, reading events or requesting quota. Missing or mismatched identity blocks the operation. An external account switch can race these checks. Changing the account or its home requires a new installation on hosts supporting the binding hook.
 
 Authentication is handled by the official SDK using the Copilot account configured for the selected home. This connector does not read or store account tokens. When a task runs, the SDK makes its normal service requests; installation discovery and catalog operations do not start a Copilot process.
 
@@ -100,7 +104,9 @@ Tests use a fake SDK client and generated event fixtures; they do not authentica
 
 ### 安装配置
 
-安装表单只有两项：`working_directory`（已存在的工作区绝对路径）和 `task_execution`（默认 `off`；设为 `on` 时在该目录执行任务、同步本连接器创建的会话，并使用固定的内置工具名单）。未填写时，`copilot_home` 默认为 `~/.copilot`，`state_dir` 默认为 `~/.regenic/copilot-state`。私有状态目录由连接器以仅所有者可访问权限创建，不能与 Copilot home 或工作区重叠。直接设置 `execution_enabled`、`sync_enabled` 和 `available_tools` 的旧配置仍然接受。权限提示超时默认五分钟，可设为 1,000–900,000 毫秒。不接受空名单、通配符、MCP、自定义工具或插件工具。
+每个账号使用独立安装和已登录的 `copilot_home`。可选的 `account` 填写预期身份，例如 `github.com/alice`，留空保留共享登录和旧会话 ID。其余设置包括 `working_directory`（已存在的工作区绝对路径）和 `task_execution`（默认 `off`；设为 `on` 时在该目录执行任务、同步本连接器创建的会话，并使用固定的内置工具名单）。未填写时，`copilot_home` 默认为 `~/.copilot`，`state_dir` 默认为 `~/.regenic/copilot-state`。私有状态目录由连接器以仅所有者可访问权限创建，不能与 Copilot home 或工作区重叠。直接设置 `execution_enabled`、`sync_enabled` 和 `available_tools` 的旧配置仍然接受。权限提示超时默认五分钟，可设为 1,000–900,000 毫秒。不接受空名单、通配符、MCP、自定义工具或插件工具。
+
+绑定后，创建或恢复会话、发送任务、审批、读取事件和查询额度前均需 SDK 返回匹配的主机和登录名。无法确认时停止操作。外部切换登录与检查并非原子操作。支持绑定接口的宿主要求更换账号或其配置目录时新建安装。
 
 认证由官方 SDK 使用所选 home 中已配置的 Copilot 账户处理；连接器不读取或保存账户 token。执行任务时 SDK 会按正常方式访问其服务；安装发现和目录查询不会启动 Copilot 进程。
 

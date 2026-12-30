@@ -1,3 +1,4 @@
+import { accountBinding, accountName, nativeSession, runThread, sessionTarget } from "./identity";
 import { observeCopilotAccount } from "./account-observation";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -28,7 +29,7 @@ import {
   deterministicDeliveryId,
   pageSessionEvents,
 } from "./session-events";
-import type { OwnedSession } from "./store";
+import { confirmed, type OwnedSession } from "./store";
 
 const defaultPermissionTimeoutMs = 5 * 60_000;
 const eventPageSize = 100;
@@ -40,7 +41,11 @@ const taskTools = [
   "builtin:skill",
 ].join(", ");
 
-export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: typeof observeCopilotAccount } = {
+export const githubCopilotSessionDriver: ChannelDriver & {
+  observeConnection: typeof observeCopilotAccount;
+  accountBinding: typeof accountBinding;
+} = {
+  accountBinding,
   observeConnection: observeCopilotAccount,
   connector_type: CONNECTOR_TYPE,
   connector_protocol: CONNECTOR_PROTOCOL,
@@ -73,12 +78,12 @@ export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: ty
     };
   },
 
-  matchesThread(_installation, thread) {
-    return thread.source === SOURCE && isSessionId(thread.target);
+  matchesThread(installation, thread) {
+    return thread.source === SOURCE && Boolean(nativeSession(installation, thread.target));
   },
 
-  ownsThread(_installation, thread) {
-    return thread.source === SOURCE && isSessionId(thread.target);
+  ownsThread(installation, thread) {
+    return thread.source === SOURCE && Boolean(nativeSession(installation, thread.target));
   },
 
   capabilities(installation) {
@@ -114,10 +119,13 @@ export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: ty
       description: "catalog.description",
       credential_hint: "catalog.credentialHint",
       channel_label: "catalog.channelLabel",
+      identity: { mode: "isolated" as const },
       bind_executor: true,
       sync_unavailable_hint: "catalog.syncUnavailable",
       fields: [
         workspace,
+        { key: "account", label: "field.account", placeholder: "field.account.placeholder" },
+        { key: "copilot_home", label: "field.home", widget: "directory" },
         {
           key: "task_execution",
           label: "field.tasks",
@@ -140,7 +148,7 @@ export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: ty
     const workspace = configText(installation.config, "working_directory");
     return {
       label: workspace ? { literal: workspace } : "present.pending",
-      detail: null,
+      detail: installation.config.account ? { literal: accountName(installation.config.account) } : null,
     };
   },
 
@@ -173,12 +181,13 @@ export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: ty
         )
       : undefined;
     return entries
-      .filter((entry) => !requestedIds || requestedIds.has(entry.sessionId))
+      .filter((entry) => !requestedIds || requestedIds.has(sessionTarget(entry)))
       .map((entry) => createStream(installation, activation, host, entry));
   },
 
   async resolveThreadStream(installation, thread, host) {
-    if (!this.matchesThread(installation, thread)) {
+    const id = nativeSession(installation, thread.target);
+    if (thread.source !== SOURCE || !id) {
       throw new ChannelDriverError(
         "unsupported_channel",
         "This thread is not a GitHub Copilot CLI session.",
@@ -196,8 +205,8 @@ export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: ty
         "The GitHub Copilot installation is not active for synchronization.",
       );
     }
-    const entry = await activation.store.get(thread.target);
-    if (!entry || entry.status === "creating" || entry.status === "uncertain") {
+    const entry = await activation.store.get(id);
+    if (!entry || !confirmed(entry)) {
       throw new ChannelDriverError(
         "unsupported_channel",
         "This Copilot session is not registered as a confirmed connector-owned session.",
@@ -215,7 +224,7 @@ function createStream(
 ): ConnectorStream {
   return {
     stream_key: `session:${entry.sessionId}`,
-    thread_id: entry.sessionId,
+    thread_id: runThread(entry),
     label: `Copilot task ${entry.sessionId.slice(0, 8)}`,
     connector: {
       source: SOURCE,
@@ -228,7 +237,7 @@ function createStream(
           const events = await readSessionEvents(activation, entry, options.signal);
           const page = pageSessionEvents({
             events,
-            sessionId: entry.sessionId,
+            sessionId: sessionTarget(entry),
             cursor: cursor?.value ?? null,
             connectorId: installation.id,
             orgId: installation.org_id,
@@ -292,7 +301,9 @@ function normalizeInstallConfig(
   const providedTools = typeof config.available_tools === "string"
     ? config.available_tools.trim()
     : "";
+  const account = accountName(config.account);
   const normalized: Record<string, JsonValue> = {
+    ...(account ? { account } : {}),
     task_execution: executionEnabled ? "on" : "off",
     sync_enabled: syncEnabled,
     execution_enabled: executionEnabled,
@@ -333,10 +344,4 @@ function validateInstallConfig(config: Record<string, JsonValue>): void {
   if (settings.execution_enabled) {
     parseToolAllowlist(config.available_tools);
   }
-}
-
-function isSessionId(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value,
-  );
 }

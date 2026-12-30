@@ -1,3 +1,4 @@
+import { accountBinding } from "./identity";
 import { randomUUID } from "node:crypto";
 import type {
   ConnectorInstallation,
@@ -63,6 +64,7 @@ async function startActivationUnlocked(
     paths,
     installation.id,
     installation.org_id,
+    accountBinding(installation) ?? undefined,
   );
   await store.listAll();
   activations.set(installation.id, {
@@ -135,6 +137,7 @@ export function getActiveActivation(
     !activation ||
     activation.stopping ||
     activation.orgId !== installation.org_id ||
+    activation.store.binding !== (accountBinding(installation) ?? undefined) ||
     installation.status !== "enabled"
   ) {
     return undefined;
@@ -185,6 +188,7 @@ function assertCurrent(activation: CopilotActivation): void {
 
 function serializeSettings(settings: CopilotSettings): string {
   return JSON.stringify({
+    account: settings.account,
     copilot_home: settings.copilot_home,
     state_dir: settings.state_dir,
     working_directory: settings.working_directory,

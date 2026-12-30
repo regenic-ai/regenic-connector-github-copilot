@@ -10,6 +10,9 @@ export const copilotLocaleTables = defineLocaleTables({
       "Uses the Copilot account already signed in on this Mac. No token is stored here.",
     "catalog.syncUnavailable":
       "Open settings and choose to run tasks in this folder. Saving adds it to Rules.",
+    "field.account": "Expected account (blank uses shared login)",
+    "field.account.placeholder": "github.com/login",
+    "field.home": "Copilot home folder (optional)",
     "field.workspace": "Folder",
     "field.workspace.placeholder": "The project Copilot may work in",
     "field.tasks": "Tasks",
@@ -28,6 +31,9 @@ export const copilotLocaleTables = defineLocaleTables({
     "catalog.credentialHint": "使用这台 Mac 上已经登录的 Copilot 账号，这里不保存 token。",
     "catalog.syncUnavailable":
       "点「编辑范围」，选择「在这个文件夹里执行任务」并保存。保存后到「规则」里选用它。",
+    "field.account": "绑定账号（留空使用共享登录）",
+    "field.account.placeholder": "github.com/用户名",
+    "field.home": "Copilot 配置目录（可选）",
     "field.workspace": "文件夹",
     "field.workspace.placeholder": "Copilot 可以在这里工作的项目",
     "field.tasks": "任务",
