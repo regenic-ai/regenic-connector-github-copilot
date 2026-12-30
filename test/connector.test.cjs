@@ -818,11 +818,11 @@ test("account observation reports SDK quota without exposing identity and closes
     premium_interactions: { isUnlimitedEntitlement: false, remainingPercentage: 42, resetDate: '2027-01-01T00:00:00Z' },
   } }) } }; } });
   t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
-  const result = await driver.observeAccountQuota(fixture.installation);
+  const result = await driver.observeConnection(fixture.installation);
   assert.deepEqual(result, { authorization: 'authenticated', quotas: [{ kind: 'premium_interactions', unlimited: false, remaining_percent: 42, reset_at: '2027-01-01T00:00:00Z' }] });
   assert.equal(fixture.clients.at(-1).stopped, 1);
   assert.equal(JSON.stringify(result).includes('private-login'), false);
-  assert.equal((await driver.observeAccountQuota({ ...fixture.installation, org_id: 'other' })).authorization, 'unknown');
+  assert.equal((await driver.observeConnection({ ...fixture.installation, org_id: 'other' })).authorization, 'unknown');
 });
 
 test("account observation preserves sign-in when quota retrieval fails and closes the client", async (t) => {
@@ -831,6 +831,6 @@ test("account observation preserves sign-in when quota retrieval fails and close
   FakeClient.prototype.getAuthStatus = async () => ({ isAuthenticated: true });
   Object.defineProperty(FakeClient.prototype, 'rpc', { configurable: true, get() { return { account: { getQuota: async () => { throw new Error('unavailable'); } } }; } });
   t.after(() => { delete FakeClient.prototype.getAuthStatus; delete FakeClient.prototype.rpc; });
-  assert.deepEqual(await driver.observeAccountQuota(fixture.installation), { authorization: 'authenticated', quotas: [] });
+  assert.deepEqual(await driver.observeConnection(fixture.installation), { authorization: 'authenticated', quotas: [] });
   assert.equal(fixture.clients.at(-1).stopped, 1);
 });

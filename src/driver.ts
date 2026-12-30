@@ -40,8 +40,8 @@ const taskTools = [
   "builtin:skill",
 ].join(", ");
 
-export const githubCopilotSessionDriver: ChannelDriver & { observeAccountQuota: typeof observeCopilotAccount } = {
-  observeAccountQuota: observeCopilotAccount,
+export const githubCopilotSessionDriver: ChannelDriver & { observeConnection: typeof observeCopilotAccount } = {
+  observeConnection: observeCopilotAccount,
   connector_type: CONNECTOR_TYPE,
   connector_protocol: CONNECTOR_PROTOCOL,
   source: SOURCE,

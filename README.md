@@ -133,3 +133,7 @@ Tests use a fake SDK client and generated event fixtures; they do not authentica
 ### 开发
 
 要求 Node.js `^20.19.0 || >=22.12.0`。运行 `pnpm run typecheck` 和 `pnpm test`。测试仅使用 fake SDK client 与合成事件，不认证、不启动真实 Copilot，也不读取真实会话数据。
+
+## Connection status
+
+On compatible hosts, opening an enabled connection can invoke `observeConnection`. It starts a short-lived SDK client for the active installation, reads sign-in and available quota snapshots, then stops the client. No prompt is sent. Sign-in alone does not grant model access or enroll the connection in a scheduling pool.
