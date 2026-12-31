@@ -65,10 +65,15 @@ export async function copilotInferenceCapacity(installation: ConnectorInstallati
       if (premium.isUnlimitedEntitlement === true) return { access: "allowed" as const, requests: "unlimited" as const };
       const counts = requestCounts(premium);
       if (!counts) return allowed;
-      if (counts.remaining === 0) return { access: "allowed" as const, requests: 0 };
-      if (!multiplier || !Number.isFinite(multiplier) || multiplier < 0) return allowed;
+      if (!multiplier || !Number.isFinite(multiplier) || multiplier < 0) {
+        return counts.remaining === 0 ? { ...allowed, requests: 0 } : allowed;
+      }
       // Only count whole model requests. Percentages cannot establish a request count.
-      return { access: "allowed" as const, requests: Math.floor(counts.remaining / multiplier) };
+      return {
+        access: "allowed" as const,
+        requests: Math.floor(counts.remaining / multiplier),
+        meter: { unit: "premium_interactions", remaining: counts.remaining, rate: multiplier, per: "request" as const },
+      };
     })(), 8_000);
   } catch {
     return unknown;

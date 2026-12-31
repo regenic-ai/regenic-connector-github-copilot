@@ -930,7 +930,10 @@ test("inference previews check login and model policy and estimate only included
   assert.equal((await read()).access, "denied");
   assert.equal(probes, 0);
   login = "alice";
-  assert.deepEqual(await read(), { access: "allowed", requests: 3 });
+  assert.deepEqual(await read(), {
+    access: "allowed", requests: 3,
+    meter: { unit: "premium_interactions", remaining: 6, rate: 2, per: "request" },
+  });
   assert.equal((await driver.observeConnection(installation)).quotas[0].remaining, 6);
   premium.usedRequests = 11;
   premium.overageAllowedWithExhaustedQuota = true;

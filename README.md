@@ -149,3 +149,7 @@ On compatible hosts, opening an enabled connection can invoke `observeConnection
 On hosts with inference preview, explicitly select a pinned Copilot executor and enter a model ID. The connector checks SDK login, exact model ID and enabled policy. It estimates whole included requests using remaining premium interactions and the SDK model multiplier. Percentage alone cannot establish a count. Missing model policy remains unverified. The preview never starts a task or authorizes overage.
 
 在支持额度调度预览的宿主中选择已绑定的 Copilot 执行器并输入模型 ID。连接器核验 SDK 登录身份、精确模型 ID 和启用策略，根据高级请求余量和模型倍率估算可用次数。百分比不能换算成请求数，策略缺失时不确认权限。预览不会启动任务或允许超额付费。
+
+The optional meter reports the remaining included premium interactions and the per-request multiplier. The host estimates total usage in that same unit. A failed model check yields no eligible route, even if sign-in succeeds.
+
+可选计量数据包含剩余高级请求次数和每次请求的倍率。宿主按相同单位估算任务消耗。即使已登录，模型权限无法确认时也不参与选择。
